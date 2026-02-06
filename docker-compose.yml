@@ -1,0 +1,90 @@
+version: "3.8"
+
+services:
+
+  # -------------------------
+  # ZooKeeper
+  # -------------------------
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    container_name: zookeeper
+    ports:
+      - "2181:2181"
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+    networks:
+      - kafka-net
+
+  # -------------------------
+  # Kafka Broker (Single Broker, Dual Listener)
+  # -------------------------
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: kafka
+    ports:
+      - "9092:9092"          # External (Host / WSL / Windows)
+    depends_on:
+      - zookeeper
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+
+      # Listener configuration (CRITICAL)
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_LISTENERS: INTERNAL://0.0.0.0:29092,EXTERNAL://0.0.0.0:9092
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092,EXTERNAL://localhost:9092
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+
+      # Single broker safe defaults
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+    networks:
+      - kafka-net
+
+  # -------------------------
+  # ksqlDB Server
+  # -------------------------
+  ksqldb-server:
+    image: confluentinc/cp-ksqldb-server:7.5.0
+    container_name: ksqldb-server
+    ports:
+      - "8088:8088"
+    depends_on:
+      - kafka
+    environment:
+      # Connect to Kafka INTERNAL listener
+      KSQL_BOOTSTRAP_SERVERS: kafka:29092
+
+      # ksqlDB REST API
+      KSQL_LISTENERS: http://0.0.0.0:8088
+      KSQL_SERVICE_ID: ksqldb_service_01
+      KSQL_STREAMS_AUTO_OFFSET_RESET: earliest
+
+      # Single broker safe settings
+      KSQL_STREAMS_REPLICATION_FACTOR: 1
+      KSQL_INTERNAL_TOPIC_REPLICAS: 1
+      KSQL_LOGGING_PROCESSING_TOPIC_REPLICATION_FACTOR: 1
+
+      # JVM memory (important for stability)
+      KSQL_HEAP_OPTS: "-Xms256M -Xmx512M"
+    networks:
+      - kafka-net
+
+  # -------------------------
+  # ksqlDB CLI
+  # -------------------------
+  ksqldb-cli:
+    image: confluentinc/cp-ksqldb-cli:7.5.0
+    container_name: ksqldb-cli
+    entrypoint: /bin/sh
+    tty: true
+    networks:
+      - kafka-net
+
+# -------------------------
+# Docker Network
+# -------------------------
+networks:
+  kafka-net:
+    driver: bridge
